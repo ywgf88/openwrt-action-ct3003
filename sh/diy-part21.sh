@@ -70,4 +70,26 @@ uci -q commit dhcp
 /etc/init.d/odhcpd disable 2>/dev/null
 exit 0
 EOF
+
+# ===== 定制：MT7981 CPU 超频到 1.6GHz（改 BL2 的 ARMPLL 初始化） =====
+# 由 workflow 的 env MT7981_OC=1 打开，默认关闭；360T7 / RAX3000M / mt798x 流水线不受影响
+#
+# 原理：MT7981 在 OpenWrt 下没有 cpufreq/DVFS，BL2(preloader) 启动时一次性设置 ARMPLL，
+# 内核只是跟着跑。所以要超频必须改 TF-A 的 pll.c，而不是设备树或内核。
+#   f_cpu = 40MHz * PCW / 2^POSDIV, PCW = f_MHz * 2^25 / 40
+#   1.6GHz  -> PCW = 1600 * 2^25 / 40 = 0x50000000, POSDIV=/1（社区验证最稳的档位）
+#   原始 1.3GHz -> PCW = 0x82000000, POSDIV=/2
+#
+# 注意：这只会让编译出的 BL2 超频；sysupgrade 不会更新 BL2 分区，必须单独刷 preloader.bin。
+if [ "${MT7981_OC:-0}" = "1" ]; then
+  OC_PATCH="$GITHUB_WORKSPACE/sh/patches/9999-mt7981-armpll-1600mhz.patch"
+  if [ -f "$OC_PATCH" ]; then
+    mkdir -p package/boot/arm-trusted-firmware-mediatek/patches
+    cp "$OC_PATCH" package/boot/arm-trusted-firmware-mediatek/patches/9999-mt7981-armpll-1600mhz.patch
+    echo "MT7981 OC: applied 1.6GHz BL2 patch (ARMPLL_CON1=0x50000000, POSDIV=/1)"
+  else
+    echo "MT7981 OC: patch not found: $OC_PATCH" >&2
+    exit 1
+  fi
+fi
 # ===== 定制结束 =====

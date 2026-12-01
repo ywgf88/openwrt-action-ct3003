@@ -30,6 +30,9 @@ env:
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
+  # MT7981 CPU 超频 1.6GHz（社区验证最稳档位）：只改 BL2(preloader)，不影响其他流水线
+  # 设为 0 即关闭超频，恢复原厂 1.3GHz 的 BL2
+  MT7981_OC: "1"
   TZ: Asia/Shanghai
 
 jobs:
@@ -150,6 +153,7 @@ jobs:
           ${{ env.FIRMWARE }}/*sysupgrade*.*
           ${{ env.FIRMWARE }}/*factory*.*
           ${{ env.FIRMWARE }}/*recovery*.*
+          ${{ env.FIRMWARE }}/*preloader*.*
 
     - name: Delete workflow runs
       uses: Mattraks/delete-workflow-runs@main

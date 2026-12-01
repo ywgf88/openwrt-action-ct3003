@@ -1,0 +1,41 @@
+MT7981 CPU overclock 1.6GHz for BL2 (ARM Trusted Firmware).
+
+The MT7981 has no DVFS/cpufreq in OpenWrt: BL2 programs the ARMPLL once
+at boot and Linux just runs at that rate. So the overclock must be applied
+in BL2 (preloader), not in the device tree or the kernel.
+
+PLL math (MT7981 ARMPLL, 40MHz reference):
+    f_cpu = 40MHz * PCW / 2^POSDIV
+    PCW is a 32-bit fractional word, PCW = f_MHz * 2^25 / 40
+      stock 1.30GHz: PCW = 0x82000000, POSDIV = /2  -> 1300MHz
+      OC    1.60GHz: PCW = 0x50000000, POSDIV = /1  -> 1600MHz
+      1600 * 2^25 / 40 = 1342177280 = 0x50000000
+
+Note the POSDIV field (ARMPLL_CON0 bits 4:6) must be CLEARED first: its
+reset value is /2, so simply OR-ing 0x104 would leave the CPU at half
+speed. mmio_clrsetbits_32(..., 0x70, 0x104) clears the field and sets /1.
+
+This patch targets mtk-openwrt/arm-trusted-firmware @ 78a0dfd9 (the
+version used by the 25.12 branch). Apply it to:
+    package/boot/arm-trusted-firmware-mediatek/patches/
+
+WARNING: Flashing BL2 can brick the device. Have a TTL serial cable and
+mtk_uartboot ready before writing. Overclocking increases power draw and
+heat; stability varies per unit. Test before deploying.
+
+--- a/plat/mediatek/mt7981/drivers/pll/pll.c
++++ b/plat/mediatek/mt7981/drivers/pll/pll.c
+@@ -94,11 +94,11 @@ void mtk_pll_init(int skip_dcm_setting)
+ 	mmio_clrbits_32(MPLL_PWR_CON0, CON0_ISO_EN);
+ 
+ 	/* Set PLL frequency */
+-	mmio_write_32(ARMPLL_CON1, 0x82000000); /* 1.3G */
++	mmio_write_32(ARMPLL_CON1, 0x50000000); /* 1.6G: 40MHz*PCW/2^25, PCW=1600*2^25/40 */
+ 
+ 	//mmio_setbits_32(ARMPLL_CON0, 0x124); /* divider for 650M */
+ 
+-	mmio_setbits_32(ARMPLL_CON0, 0x114); /* divider for 1.3G */
++	mmio_clrsetbits_32(ARMPLL_CON0, 0x70, 0x104); /* clear POSDIV field, set /1 */
+ 
+ 	mmio_setbits_32(NET2PLL_CON0, 0x114);
+ 	mmio_setbits_32(MMPLL_CON0, 0x124);

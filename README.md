@@ -101,12 +101,58 @@ exit 0
 
 改默认 IP 时注意上游基线：25.12 上游 LAN 是 `192.168.1.1`，sed 目标写错会静默失效。
 
+## CT3003 CPU 超频 1.6GHz（BL2）
+
+> ⚠️ **刷 BL2 有变砖风险，刷之前必须备好 TTL 串口线并确认 `mtk_uartboot` 能救砖。超频会增加功耗与发热，稳定性因机而异，自行承担风险。**
+
+MT7981 在 OpenWrt 下没有 `cpufreq`/DVFS，CPU 频率由 BL2（preloader）在启动时一次性写入 ARMPLL，内核只是跟着跑。所以要超频**必须改 TF-A 的 `pll.c`**，改设备树或内核都无效。
+
+本仓库已在 CT3003 流水线集成该补丁（`sh/patches/9999-mt7981-armpll-1600mhz.patch`），由 `ct3003-25.12.yml` 的 `MT7981_OC: 1` 开关控制，**只影响 CT3003**，其他设备流水线不受影响。选 1.6GHz 是因为它是社区验证最稳的档位（1.7GHz 可用但 1.76GHz 无线高负载会重启，1.8GHz 开机死机）。
+
+**频率计算**（40MHz 参考时钟）：
+
+```
+f_cpu = 40MHz × PCW / 2^POSDIV ,  PCW = f_MHz × 2^25 / 40
+原厂 1.3GHz : PCW = 0x82000000 , POSDIV = /2
+超频 1.6GHz : PCW = 0x50000000 , POSDIV = /1   (1600 × 2^25 / 40 = 1342177280 = 0x50000000)
+```
+
+`ARMPLL_CON0` 的 POSDIV 字段（bit 4~6）**必须先清零再置 /1**（`mmio_clrsetbits_32(..., 0x70, 0x104)`）：它的复位值是 /2，只 OR `0x104` 会让 CPU 跑在半频，这就是社区早期版本"v1 半速"bug 的原因。
+
+**编译产物**：Release 中额外提供 `openwrt-mediatek-filogic-cetron_ct3003-ubootmod-preloader.bin`（超频 BL2）。`sysupgrade.itb` 不含 BL2，普通升级**不会**更新 CPU 频率，必须单独刷。
+
+**刷入步骤**（在已刷入 ubootmod 布局、能进系统的前提下）：
+
+```sh
+# 1. 先备份原厂 BL2（CT3003 的 BL2 分区标签是 "BL2"，大小 0x100000）
+cat /proc/mtd
+dd if=/dev/mtd0 of=/tmp/bl2-backup.bin
+sha256sum /tmp/bl2-backup.bin          # 存好校验值，救砖要用
+
+# 2. 刷入超频 BL2
+apk add kmod-mtd-rw && insmod mtd-rw i_want_a_brick=1
+mtd write /tmp/openwrt-mediatek-filogic-cetron_ct3003-ubootmod-preloader.bin BL2
+mtd verify /tmp/openwrt-mediatek-filogic-cetron_ct3003-ubootmod-preloader.bin BL2
+
+# 3. 确认无误后重启
+reboot
+```
+
+刷之前先确认 `/proc/mtd` 中 BL2 的实际分区号（这里假设 `mtd0`，按实际调整）。若选错机型/内存类型的 BL2 会直接砖，只能用 TTL + `mtk_uartboot` 恢复。
+
+**验证与回退**：
+
+- 开机看串口日志应出现 BL2 初始化信息；进系统后用 `coremark` 跑分，1.3GHz 原厂约 4400 分，1.6GHz 约 5400 分。
+- 若不稳定（死机/无线高负载重启），把 `ct3003-25.12.yml` 里 `MT7981_OC` 改为 `0` 重新编译，用同样的 `mtd write` 刷回原厂 BL2；或直接用事先备份的 `/tmp/bl2-backup.bin` 恢复。
+- 想再向上试可改 patch 里的 `ARMPLL_CON1`：`0x52800000` = 1.65GHz、`0x55000000` = 1.7GHz（POSDIV 同为 /1）。超过 1.7GHz 需动 CPU 供电电阻，不建议。
+
 ## 目录结构
 
 ```
 .github/workflows/   ct3003-25.12.yml / 360t7-25.12.yml / rax3000m-25.12.yml / update-checker.yml
 config/              三套 25.12 .config（设备 target 与插件清单都在这里）
 sh/                  diy-part1.sh（插件源）/ diy-part21.sh（25.12 定制）
+sh/patches/          9999-mt7981-armpll-1600mhz.patch（CT3003 超频 1.6GHz 的 BL2 补丁）
 ```
 
 ## 使用方法
