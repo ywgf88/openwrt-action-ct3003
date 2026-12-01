@@ -177,22 +177,31 @@ BL2 坏掉时 CPU 连 U-Boot 都起不来，网口/TFTP 全部无效，**只能�
 
 **2. 用 `mtk_uartboot` 临时启动 U-Boot**（不写 flash，只是让 CPU 先跑起来）：
 
+> **下面两段二选一**：看 USB-TTL 线插在哪台电脑上，就在那台执行对应那段（与路由器无关，救砖时它还没起来）。工具下载：https://github.com/981213/mtk_uartboot/releases —— Mac 选 `aarch64-apple-darwin`（Apple Silicon）或 `x86_64-apple-darwin`（Intel），Windows 选 `x86_64-pc-windows`，Linux 选 `x86_64-unknown-linux`。`-p` 的 `mt7981-ddr3-bl2.bin` 是工具包/教程附带的 RAM 运行版 BL2（不是本仓库编译的超频 preloader）。
+
+**Linux / macOS**（Mac 把串口名换成自己的，见下方说明）：
+
 ```sh
-# Linux（CT3003 是 DDR3，用 mt7981-ddr3-bl2.bin 作为 RAM 运行的 payload）
+# CT3003 是 DDR3，用 mt7981-ddr3-bl2.bin 作为 RAM 运行的 payload
 sudo ./mtk_uartboot -s /dev/ttyUSB0 \
   -p ./mt7981/mt7981-ddr3-bl2.bin \
   -a -f ./openwrt-mediatek-filogic-cetron_ct3003-ubootmod-bl31-uboot.fip \
   --brom-load-baudrate 115200 --bl2-load-baudrate 115200
 ```
 
+- Linux 串口一般是 `/dev/ttyUSB0`；**macOS 是 `/dev/cu.usbserial-xxxx` 或 `/dev/cu.usbmodemxxxx`**——插上 TTL 线后执行 `ls /dev/cu.*`，新出现的那个就是。Mac 上 `sudo` 照常保留。
+
+**Windows**（`COM4` 换成设备管理器里看到的实际串口号，先确认无其他程序占用）：
+
 ```powershell
-# Windows（COM4 换成自己的串口号，先确认无其他程序占用）
 .\mtk_uartboot.exe -s COM4 -p .\mt7981\mt7981-ddr3-bl2.bin -a `
   -f .\openwrt-mediatek-filogic-cetron_ct3003-ubootmod-bl31-uboot.fip `
   --brom-load-baudrate 115200 --bl2-load-baudrate 115200
 ```
 
-出现 `Handshake...` 后**再给路由器通电**；看到 `Received FIP` 说明临时 U-Boot 已加载。若串口不支持高速率，把两个 baudrate 都降到 `115200`（上面已是保守值）。
+出现 `Handshake...` 后**再给路由器通电**；看到 `Received FIP` 说明临时 U-Boot 已加载。
+
+> ⚠️ **波特率**：上面 `115200` 是通用保守值。但 **macOS + 某些 USB-TTL 芯片（如 CP2102）在 115200 下有已知 bug**——payload 传完等校验时会超时（项目 issue #25）。Mac 上若卡在 `TimedOut`，把两个 baudrate 都提到 `460800` / `921600` 再试；Windows/Linux 通常 115200 没问题。
 
 **3. 进 U-Boot 菜单刷回 BL2**：
 
