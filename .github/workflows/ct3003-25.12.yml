@@ -154,6 +154,7 @@ jobs:
           ${{ env.FIRMWARE }}/*factory*.*
           ${{ env.FIRMWARE }}/*recovery*.*
           ${{ env.FIRMWARE }}/*preloader*.*
+          ${{ env.FIRMWARE }}/*bl31-uboot.fip
 
     - name: Delete workflow runs
       uses: Mattraks/delete-workflow-runs@main

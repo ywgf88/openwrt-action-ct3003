@@ -119,28 +119,95 @@ f_cpu = 40MHz × PCW / 2^POSDIV ,  PCW = f_MHz × 2^25 / 40
 
 `ARMPLL_CON0` 的 POSDIV 字段（bit 4~6）**必须先清零再置 /1**（`mmio_clrsetbits_32(..., 0x70, 0x104)`）：它的复位值是 /2，只 OR `0x104` 会让 CPU 跑在半频，这就是社区早期版本"v1 半速"bug 的原因。
 
-**编译产物**：Release 中额外提供 `openwrt-mediatek-filogic-cetron_ct3003-ubootmod-preloader.bin`（超频 BL2）。`sysupgrade.itb` 不含 BL2，普通升级**不会**更新 CPU 频率，必须单独刷。
+**编译产物**：Release 中与固件一起提供两个引导相关文件——
 
-**刷入步骤**（在已刷入 ubootmod 布局、能进系统的前提下）：
+| 文件 | 用途 |
+| --- | --- |
+| `*-preloader.bin` | **超频 BL2**，本仓库补丁编译出的 1.6GHz 版本，刷到 `BL2` 分区 |
+| `*-bl31-uboot.fip` | 原厂 FIP（BL31 + U-Boot），**救砖时** `mtk_uartboot` 启动临时 U-Boot 要用 |
+
+CT3003（ubootmod 布局）的 NAND 分区：
+
+| 偏移 | 大小 | 分区 | 说明 |
+| --- | --- | --- | --- |
+| `0x000000` | 0x100000 | `BL2` | preloader（本仓库超频版刷这里） |
+| `0x100000` | 0x080000 | `u-boot-env` | U-Boot 环境变量 |
+| `0x180000` | 0x100000 | `art` | 无线校准数据，只读 |
+| `0x280000` | 0x100000 | `Factory` | 出厂信息（含 MAC），**别动** |
+| `0x380000` | 0x200000 | `FIP` | BL31 + U-Boot |
+| `0x580000` | 0x7a80000 | `ubi` | 固件 sysupgrade 刷这里 |
+
+`sysupgrade.itb` 只更新 `ubi`，普通升级**不会**动 BL2/FIP，所以超频必须单独刷 preloader。
+
+### 刷入步骤（系统能正常进）
+
+前提：已刷入 ubootmod 布局、能进系统、有 root shell。
 
 ```sh
-# 1. 先备份原厂 BL2（CT3003 的 BL2 分区标签是 "BL2"，大小 0x100000）
-cat /proc/mtd
+# 1. 先备份原厂 BL2 和关键分区（救砖要用，务必在刷之前做）
+cat /proc/mtd                          # 确认 BL2 是 mtd0，按实际调整
 dd if=/dev/mtd0 of=/tmp/bl2-backup.bin
-sha256sum /tmp/bl2-backup.bin          # 存好校验值，救砖要用
+dd if=/dev/mtd3 of=/tmp/factory-backup.bin   # Factory 含 MAC/校准，也存一份
+sha256sum /tmp/bl2-backup.bin /tmp/factory-backup.bin
+# 把这两个文件 scp 到电脑上保存，别只留在路由器 /tmp（重启会丢）
 
 # 2. 刷入超频 BL2
 apk add kmod-mtd-rw && insmod mtd-rw i_want_a_brick=1
 mtd write /tmp/openwrt-mediatek-filogic-cetron_ct3003-ubootmod-preloader.bin BL2
 mtd verify /tmp/openwrt-mediatek-filogic-cetron_ct3003-ubootmod-preloader.bin BL2
 
-# 3. 确认无误后重启
+# 3. 确认 verify 无报错后重启
 reboot
 ```
 
-刷之前先确认 `/proc/mtd` 中 BL2 的实际分区号（这里假设 `mtd0`，按实际调整）。若选错机型/内存类型的 BL2 会直接砖，只能用 TTL + `mtk_uartboot` 恢复。
+> ⚠️ 刷之前核对 `/proc/mtd` 里 BL2 的实际分区号（这里按 `mtd0`）。**选错机型/内存类型的 BL2 会直接砖**——本补丁对应 DDR3（`spim-nand-ddr3-1866`）变体，别刷到 DDR4 机器上。
 
-**验证与回退**：
+### 救砖说明（刷坏 BL2 / 无法开机）
+
+BL2 坏掉时 CPU 连 U-Boot 都起不来，网口/TFTP 全部无效，**只能靠 BootROM 的 UART 下载模式**。准备：USB-TTL 串口线（3.3V）、`mtk_uartboot` 工具、Release 里的 `*-bl31-uboot.fip`、以及你备份的 `bl2-backup.bin`。
+
+**1. 接线**（路由器断电操作）：
+
+| USB-TTL | 路由器 TTL |
+| --- | --- |
+| TX | RX |
+| RX | TX |
+| GND | GND |
+| VCC | **不接**（路由器自己供电） |
+
+**2. 用 `mtk_uartboot` 临时启动 U-Boot**（不写 flash，只是让 CPU 先跑起来）：
+
+```sh
+# Linux（CT3003 是 DDR3，用 mt7981-ddr3-bl2.bin 作为 RAM 运行的 payload）
+sudo ./mtk_uartboot -s /dev/ttyUSB0 \
+  -p ./mt7981/mt7981-ddr3-bl2.bin \
+  -a -f ./openwrt-mediatek-filogic-cetron_ct3003-ubootmod-bl31-uboot.fip \
+  --brom-load-baudrate 115200 --bl2-load-baudrate 115200
+```
+
+```powershell
+# Windows（COM4 换成自己的串口号，先确认无其他程序占用）
+.\mtk_uartboot.exe -s COM4 -p .\mt7981\mt7981-ddr3-bl2.bin -a `
+  -f .\openwrt-mediatek-filogic-cetron_ct3003-ubootmod-bl31-uboot.fip `
+  --brom-load-baudrate 115200 --bl2-load-baudrate 115200
+```
+
+出现 `Handshake...` 后**再给路由器通电**；看到 `Received FIP` 说明临时 U-Boot 已加载。若串口不支持高速率，把两个 baudrate 都降到 `115200`（上面已是保守值）。
+
+**3. 进 U-Boot 菜单刷回 BL2**：
+
+立刻打开串口工具（115200 8N1），按 `Ctrl+C` 打断自动启动，进入 Boot Menu；选 **Upgrade ATF BL2**，通过 TFTP 传入 `bl2-backup.bin` 写回 `BL2` 分区。或在 U-Boot 命令行直接写：
+
+```
+# 电脑网卡设 192.168.1.2，开 TFTP 服务，把 bl2-backup.bin 放进 TFTP 目录
+MT7981> tftpboot 0x46000000 bl2-backup.bin
+MT7981> nand erase 0x0 0x100000
+MT7981> nand write 0x46000000 0x0 0x100000
+```
+
+断电重启，串口应能正常输出 BL2 → U-Boot → 内核的完整启动日志，即救砖成功。若连 `mtk_uartboot` 都握不上手，检查 TX/RX 是否接反、串口号是否正确、通电时机是否晚于 `Handshake...`。
+
+### 验证与回退
 
 - 开机看串口日志应出现 BL2 初始化信息；进系统后用 `coremark` 跑分，1.3GHz 原厂约 4400 分，1.6GHz 约 5400 分。
 - 若不稳定（死机/无线高负载重启），把 `ct3003-25.12.yml` 里 `MT7981_OC` 改为 `0` 重新编译，用同样的 `mtd write` 刷回原厂 BL2；或直接用事先备份的 `/tmp/bl2-backup.bin` 恢复。
