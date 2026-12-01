@@ -160,5 +160,6 @@ sh/patches/          9999-mt7981-armpll-1600mhz.patch（CT3003 超频 1.6GHz 的
 1. Fork 仓库（或直接在本仓库操作，workflow 带 owner/sender 校验，只有仓库所有者能触发）。
 2. 进入 **Actions**，选对应 workflow → **Run workflow**。
 3. 编译完成后在 **Releases** 下载 `*squashfs-sysupgrade.bin`（或对应 `.itb`），按设备 U-Boot 刷入，勿跨分区布局刷。
+4. **（CT3003 超频专用）** 如需 1.6GHz 超频，再下载同名 `*-preloader.bin`，用 `mtd write ... BL2` 单独刷入——`sysupgrade` 不含 BL2，不刷这一步 CPU 仍是原厂 1.3GHz。完整步骤、备份与救砖见 [CT3003 CPU 超频 1.6GHz（BL2）](#ct3003-cpu-超频-16ghzbl2)。
 
 > 自用固件，配置与插件组合按本人设备定制；换设备或换上游分支前，请同步核对 `config/*.config` 里的 `CONFIG_TARGET_*DEVICE_*` 与 DIY 脚本里的 IP/主题/插件段。
