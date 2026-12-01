@@ -72,7 +72,8 @@ exit 0
 EOF
 
 # ===== 定制：MT7981 CPU 超频到 1.6GHz（改 BL2 的 ARMPLL 初始化） =====
-# 由 workflow 的 env MT7981_OC=1 打开，默认关闭；360T7 / RAX3000M / mt798x 流水线不受影响
+# 由各 workflow 的 env MT7981_OC=1 打开，默认关闭
+# CT3003 / 360T7（DDR3）与 RAX3000M（DDR4，nand+emmc 两变体）均已开启；mt798x 流水线未开，不受影响
 #
 # 原理：MT7981 在 OpenWrt 下没有 cpufreq/DVFS，BL2(preloader) 启动时一次性设置 ARMPLL，
 # 内核只是跟着跑。所以要超频必须改 TF-A 的 pll.c，而不是设备树或内核。
