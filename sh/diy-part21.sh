@@ -52,7 +52,7 @@ RUST_MK=feeds/packages/lang/rust/Makefile
 if [ -f "$RUST_MK" ]; then
   sed -i 's/llvm\.download-ci-llvm=true/llvm.download-ci-llvm=false/g' "$RUST_MK"
   grep -q 'llvm.download-ci-llvm=false' "$RUST_MK" || \
-    sed -i 's|^\([[:space:]]*\)--release-channel=stable \\\\|\1--release-channel=stable \\\\n\1--set=llvm.download-ci-llvm=false \\\\|' "$RUST_MK"
+    sed -i 's|^\([[:space:]]*\)--release-channel=stable \\|\1--release-channel=stable \\\n\1--set=llvm.download-ci-llvm=false \\|' "$RUST_MK"
 fi
 
 # ===== 定制：固件默认仅 IPv4 =====
@@ -120,7 +120,7 @@ else:
     open(path, 'w').write(src[:m.start()] + fixed + src[m.end():])
     print('已移除 bl2 分区的 read-only，内核将允许 mtd write bl2')
 PYEOF
-    echo "--- $BL2_DTSO 的 bl2 分区（printenv 校验）---"
+    echo "--- $BL2_DTSO 的 bl2 分区（构建日志校验）---"
     sed -n '/label = "bl2"/,/};/p' "$BL2_DTSO" | head -6
   else
     echo "MT7981 OC: DTS overlay 未找到: $BL2_DTSO" >&2
