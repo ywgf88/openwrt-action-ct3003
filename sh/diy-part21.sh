@@ -52,7 +52,7 @@ RUST_MK=feeds/packages/lang/rust/Makefile
 if [ -f "$RUST_MK" ]; then
   sed -i 's/llvm\.download-ci-llvm=true/llvm.download-ci-llvm=false/g' "$RUST_MK"
   grep -q 'llvm.download-ci-llvm=false' "$RUST_MK" || \
-    sed -i 's|^\([[:space:]]*\)--release-channel=stable \\|\1--release-channel=stable \\\n\1--set=llvm.download-ci-llvm=false \\|' "$RUST_MK"
+    sed -i 's|^\([[:space:]]*\)--release-channel=stable \\\\|\1--release-channel=stable \\\\n\1--set=llvm.download-ci-llvm=false \\\\|' "$RUST_MK"
 fi
 
 # ===== 定制：固件默认仅 IPv4 =====
@@ -90,6 +90,40 @@ if [ "${MT7981_OC:-0}" = "1" ]; then
     echo "MT7981 OC: applied 1.6GHz BL2 patch (ARMPLL_CON1=0x50000000, POSDIV=/1)"
   else
     echo "MT7981 OC: patch not found: $OC_PATCH" >&2
+    exit 1
+  fi
+fi
+
+# ===== 定制：移除 bl2 分区的 read-only，让系统里能直接 mtd write bl2 =====
+# 上游 DTS（target/linux/mediatek/dts/mt7981b-cmcc-rax3000m-nand.dtso）把 bl2 声明为
+# read-only，内核据此不给 /dev/mtd4 打 MTD_WRITEABLE 标记，于是
+#   mtd write preloader.bin bl2   ->  Could not open mtd device: bl2
+#   dd of=/dev/mtd4               ->  Permission denied
+# 超频只能靠改写 BL2，所以这里去掉该属性（fip / factory 仍保持只读，不动）。
+# 只删 bl2 那一个节点里的 read-only，其它分区属性原样保留；只在 MT7981_OC=1 时生效。
+if [ "${MT7981_OC:-0}" = "1" ]; then
+  BL2_DTSO=target/linux/mediatek/dts/mt7981b-cmcc-rax3000m-nand.dtso
+  if [ -f "$BL2_DTSO" ]; then
+    python3 - "$BL2_DTSO" <<'PYEOF'
+import re, sys
+
+path = sys.argv[1]
+src = open(path).read()
+m = re.search(r'partition@0\s*\{[^{}]*label\s*=\s*"bl2";[^{}]*\}', src, re.S)
+if not m:
+    sys.exit('bl2 分区节点未找到，中止构建')
+block = m.group(0)
+if 'read-only;' not in block:
+    print('bl2 分区已是可写状态，跳过')
+else:
+    fixed = re.sub(r'\s*read-only;', '', block, count=1)
+    open(path, 'w').write(src[:m.start()] + fixed + src[m.end():])
+    print('已移除 bl2 分区的 read-only，内核将允许 mtd write bl2')
+PYEOF
+    echo "--- $BL2_DTSO 的 bl2 分区（printenv 校验）---"
+    sed -n '/label = "bl2"/,/};/p' "$BL2_DTSO" | head -6
+  else
+    echo "MT7981 OC: DTS overlay 未找到: $BL2_DTSO" >&2
     exit 1
   fi
 fi
