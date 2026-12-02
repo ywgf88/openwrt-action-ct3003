@@ -24,6 +24,19 @@ git clone -b main --single-branch --filter=blob:none https://github.com/sirpdboy
 # ===== 定制：移除 openclash =====
 sed -i 's/^CONFIG_PACKAGE_luci-app-openclash=y/# CONFIG_PACKAGE_luci-app-openclash is not set/' .config
 
+# ===== 定制：移除 passwall(v1)，只保留 passwall2 =====
+# 配置文件里原本是 CONFIG_PACKAGE_luci-app-passwall=y，再叠加下面追加的 passwall2，
+# 会同时装出「PassWall」和「PassWall2」两个菜单。统一在这里关掉 v1（含它的子选项和中文语言包），
+# 避免改 4 份 config 漏改。
+sed -i 's/^CONFIG_PACKAGE_luci-app-passwall=y/# CONFIG_PACKAGE_luci-app-passwall is not set/' .config
+sed -i 's/^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_\([A-Za-z0-9_]*\)=y/# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_\1 is not set/' .config
+sed -i 's/^CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y/# CONFIG_PACKAGE_luci-i18n-passwall-zh-cn is not set/' .config
+if grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config; then
+  echo "ERROR: luci-app-passwall 未能关闭，可能出现两个 PassWall 菜单" >&2
+  exit 1
+fi
+echo "已移除 passwall(v1)，仅保留 passwall2"
+
 # ===== 定制：启用 passwall2 及常用内核组件 =====
 cat >> .config <<'CFGEOF'
 CONFIG_PACKAGE_luci-app-passwall2=y
