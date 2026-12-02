@@ -136,7 +136,8 @@ jobs:
       id: tag
       if: env.UPLOAD_RELEASE == 'true' && !cancelled()
       run: |
-        echo "release_tag=rax3000m-25.12-$(date +"%Y.%m.%d")" >> $GITHUB_OUTPUT
+        # 同一天多次构建时加 run_number，避免与已有 release tag 撞名导致资产上传失败
+        echo "release_tag=rax3000m-25.12-$(date +"%Y.%m.%d")-r${{ github.run_number }}" >> $GITHUB_OUTPUT
         touch release.txt
         [ ${UPLOAD_GOFILE} = true && ${{ steps.gofile.outputs.url }} ] && echo "🔗 [GoFile](${{ steps.gofile.outputs.url }})" >> release.txt
         echo "status=success" >> $GITHUB_OUTPUT
