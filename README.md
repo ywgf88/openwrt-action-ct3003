@@ -140,7 +140,12 @@ f_cpu = 40MHz × PCW / 2^POSDIV ,  PCW = f_MHz × 2^25 / 40
 cat /proc/mtd                          # 先看分区表，确认 BL2/FIP/Factory 的实际 mtd 号
 dd if=/dev/mtd0 of=/tmp/bl2-backup.bin
 sha256sum /tmp/bl2-backup.bin
-# scp 到电脑上保存，别只留在路由器 /tmp（重启会丢）
+# 存好校验值。别只留在路由器 /tmp（重启会丢），要传到电脑上。
+# 在电脑上另开一个终端执行（把 IP 换成路由器地址）：
+#   scp -O root@192.168.10.1:/tmp/bl2-backup.bin ~/bl2-backup.bin
+# 注意 -O（大写 O）必须加：macOS 自带 OpenSSH 9+ 的 scp 默认走 SFTP，
+# 而 OpenWrt 的 busybox 没有 sftp-server，不加会报
+# "ash: /usr/libexec/sftp-server: not found / scp: Connection closed"。
 
 # 2. 刷入超频 BL2（文件名/分区名按机型选，见下方各节）
 apk add kmod-mtd-rw && insmod mtd-rw i_want_a_brick=1
