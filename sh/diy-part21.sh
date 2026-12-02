@@ -94,37 +94,40 @@ if [ "${MT7981_OC:-0}" = "1" ]; then
   fi
 fi
 
-# ===== 定制：移除 bl2 分区的 read-only，让系统里能直接 mtd write bl2 =====
-# 上游 DTS（target/linux/mediatek/dts/mt7981b-cmcc-rax3000m-nand.dtso）把 bl2 声明为
-# read-only，内核据此不给 /dev/mtd4 打 MTD_WRITEABLE 标记，于是
+# ===== 定制：移除 bl2 / BL2 分区的 read-only，让系统里能直接 mtd write bl2 =====
+# 上游 DTS 把 BL2 分区声明为 read-only，内核据此不给 /dev/mtdN 打 MTD_WRITEABLE 标记，于是
 #   mtd write preloader.bin bl2   ->  Could not open mtd device: bl2
 #   dd of=/dev/mtd4               ->  Permission denied
-# 超频只能靠改写 BL2，所以这里去掉该属性（fip / factory 仍保持只读，不动）。
-# 只删 bl2 那一个节点里的 read-only，其它分区属性原样保留；只在 MT7981_OC=1 时生效。
+# 超频只能靠改写 BL2，所以这里去掉该属性（factory/art/fip 仍保持只读，不动）。
+# 各机型写法不同：cmcc(RAX3000M)、qihoo(360T7) 是 "bl2"，cetron(CT3003) 是 "BL2"，
+# 所以按大小写不敏感匹配，扫全量 DTS 一次处理，避免绑死单个机型。
+# 只删 label 为 bl2/BL2 的那个节点里的 read-only，其它分区属性原样保留；只在 MT7981_OC=1 时生效。
 if [ "${MT7981_OC:-0}" = "1" ]; then
-  BL2_DTSO=target/linux/mediatek/dts/mt7981b-cmcc-rax3000m-nand.dtso
-  if [ -f "$BL2_DTSO" ]; then
-    python3 - "$BL2_DTSO" <<'PYEOF'
-import re, sys
+  python3 - target/linux/mediatek/dts <<'PYEOF'
+import glob, re, sys
 
-path = sys.argv[1]
-src = open(path).read()
-m = re.search(r'partition@0\s*\{[^{}]*label\s*=\s*"bl2";[^{}]*\}', src, re.S)
-if not m:
-    sys.exit('bl2 分区节点未找到，中止构建')
-block = m.group(0)
-if 'read-only;' not in block:
-    print('bl2 分区已是可写状态，跳过')
-else:
-    fixed = re.sub(r'\s*read-only;', '', block, count=1)
-    open(path, 'w').write(src[:m.start()] + fixed + src[m.end():])
-    print('已移除 bl2 分区的 read-only，内核将允许 mtd write bl2')
+dts_dir = sys.argv[1]
+hit = 0
+for path in sorted(glob.glob(dts_dir + '/*.dts') +
+                   glob.glob(dts_dir + '/*.dtsi') +
+                   glob.glob(dts_dir + '/*.dtso')):
+    src = open(path).read()
+    m = re.search(r'partition@[0-9a-fA-F]+\s*\{[^{}]*label\s*=\s*"bl2";[^{}]*\}',
+                  src, re.S | re.I)
+    if not m:
+        continue
+    block = m.group(0)
+    if 'read-only;' in block:
+        fixed = re.sub(r'\s*read-only;', '', block, count=1)
+        open(path, 'w').write(src[:m.start()] + fixed + src[m.end():])
+        print('  read-only 已移除: ' + path)
+    else:
+        print('  已是可写状态，跳过: ' + path)
+    hit += 1
+
+if hit == 0:
+    sys.exit('MT7981 OC: 没找到任何 bl2 分区节点，中止构建')
+print('MT7981 OC: 共处理 %d 处 bl2 分区，内核将允许 mtd write bl2' % hit)
 PYEOF
-    echo "--- $BL2_DTSO 的 bl2 分区（构建日志校验）---"
-    sed -n '/label = "bl2"/,/};/p' "$BL2_DTSO" | head -6
-  else
-    echo "MT7981 OC: DTS overlay 未找到: $BL2_DTSO" >&2
-    exit 1
-  fi
 fi
 # ===== 定制结束 =====
