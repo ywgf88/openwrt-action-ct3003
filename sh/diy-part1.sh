@@ -20,9 +20,13 @@
 # 已按需求移除 openclash 源
 # echo "src-git openclash https://github.com/vernesong/OpenClash.git;master" >> "feeds.conf.default"
 
-# 新增 passwall2 源（2026-11 迁移至 Openwrt-Passwall 组织）
-echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> "feeds.conf.default"
+# passwall2 应用已移除（改用 honk）；保留 passwall_packages 源，
+# 只用它提供 v2ray-geoip / v2ray-geosite 两份 Geo 数据，honk 复用同一份 /usr/share/v2ray
 echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git" >> "feeds.conf.default"
+
+# honk：基于 eBPF 的透明代理（核心 + luci-app-honk + Doona 界面）
+# 25.12 内核 6.12 对应稳定版，官方发 .apk，与 CONFIG_USE_APK=y 一致
+echo "src-git honk https://github.com/kenzok8/openwrt-honk.git" >> "feeds.conf.default"
 
 # 主题
 echo "src-git Argon https://github.com/jerrykuku/luci-theme-argon.git;master" >> "feeds.conf.default"

@@ -24,10 +24,9 @@ git clone -b main --single-branch --filter=blob:none https://github.com/sirpdboy
 # ===== 定制：移除 openclash =====
 sed -i 's/^CONFIG_PACKAGE_luci-app-openclash=y/# CONFIG_PACKAGE_luci-app-openclash is not set/' .config
 
-# ===== 定制：移除 passwall(v1)，只保留 passwall2 =====
-# 配置文件里原本是 CONFIG_PACKAGE_luci-app-passwall=y，再叠加下面追加的 passwall2，
-# 会同时装出「PassWall」和「PassWall2」两个菜单。统一在这里关掉 v1（含它的子选项和中文语言包），
-# 避免改 4 份 config 漏改。
+# ===== 定制：移除 passwall(v1) =====
+# 配置文件里原本是 CONFIG_PACKAGE_luci-app-passwall=y，这里统一关掉 v1（含它的子选项和中文语言包），
+# 避免改 4 份 config 漏改。v1 的 feed 也不再引入。
 sed -i 's/^CONFIG_PACKAGE_luci-app-passwall=y/# CONFIG_PACKAGE_luci-app-passwall is not set/' .config
 sed -i 's/^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_\([A-Za-z0-9_]*\)=y/# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_\1 is not set/' .config
 sed -i 's/^CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y/# CONFIG_PACKAGE_luci-i18n-passwall-zh-cn is not set/' .config
@@ -35,17 +34,38 @@ if grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config; then
   echo "ERROR: luci-app-passwall 未能关闭，可能出现两个 PassWall 菜单" >&2
   exit 1
 fi
-echo "已移除 passwall(v1)，仅保留 passwall2"
+echo "已移除 passwall(v1)"
 
-# ===== 定制：启用 passwall2 及常用内核组件 =====
+# ===== 定制：用 honk 取代 passwall2 作为唯一透明代理 =====
+# honk 需要内核 6.12（本分支 KERNEL_PATCHVER:=6.12 满足）+ BTF。
+# 关掉 passwall2 及其依赖的 xray/sing-box，避免与 passwall2 抢 tproxy；
+# v2ray-geoip / v2ray-geosite 保留，honk 复用同一份 /usr/share/v2ray。
 cat >> .config <<'CFGEOF'
-CONFIG_PACKAGE_luci-app-passwall2=y
-CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn=y
-CONFIG_PACKAGE_xray-core=y
-CONFIG_PACKAGE_sing-box=y
+# CONFIG_PACKAGE_luci-app-passwall2 is not set
+# CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn is not set
+# CONFIG_PACKAGE_xray-core is not set
+# CONFIG_PACKAGE_sing-box is not set
+CONFIG_PACKAGE_honk=y
+CONFIG_PACKAGE_luci-app-honk=y
 CONFIG_PACKAGE_v2ray-geoip=y
 CONFIG_PACKAGE_v2ray-geosite=y
 CFGEOF
+
+# ===== 定制：honk 必需的内核选项 =====
+# honk 加载 eBPF 时把 BTF 当目标描述，缺了启动直接 kernel_requirements_unmet。
+# DEB 依赖（BPF / BPF_JIT / BPF_SYSCALL / NET_SCHED / NF_TABLES 系列）在
+# target/linux/generic/config-6.12 里本就是 y，NET_CLS_ACT / NET_SCH_INGRESS 由
+# kmod-sched-core 带出，NET_CLS_BPF 由 kmod-sched-bpf 带出，这里只需补 BTF。
+# 打开 BTF 会顺带把 KERNEL_BPF_EVENTS 默认置为 y，并要编 tools/dwarves 里的 pahole。
+cat >> .config <<'CFGEOF'
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
+CFGEOF
+
+if ! grep -q '^CONFIG_PACKAGE_honk=y' .config; then
+  echo "ERROR: honk 未进入 .config，检查 honk feed 是否添加成功" >&2
+  exit 1
+fi
+echo "已移除 passwall2 / xray-core / sing-box，改为 honk + BTF 内核"
 
 # ===== 定制：避免拉入 Rust 工具链 =====
 # geoview / shadowsocks-rust 会触发 rust host 编译，而 rust 1.96 的 ci-llvm 预编译包
