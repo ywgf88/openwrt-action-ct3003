@@ -79,6 +79,32 @@ if ! grep -q '^CONFIG_PACKAGE_honk=y' .config; then
 fi
 echo "已移除 passwall2 / xray-core / sing-box，改为 honk + BTF 内核"
 
+# ===== 定制：honk 的 UDP 接收探针需要内核 tracing =====
+# honk 用 fentry/fexit 挂 __skb_recv_udp 来拿 UDP 流的内核路由证据（Doona 的 UDP 流可见性靠它）。
+# ImmortalWrt 默认不编 FTRACE，MT7981 (aarch64) 上表现为 BPF_PROG_LOAD 返回 EINVAL：
+#   WARN honk_core::ebpf::real::programs: kernel UDP trace attach unavailable
+#   error=load honk_udp_receive_candidate on __skb_recv_udp: Invalid argument (os error 22)
+# TCP 代理不受影响，但 UDP 流在面板里不可观测（上游 daeuniverse/honk#442 的结论）。
+# 补 FTRACE / FUNCTION_TRACER / DYNAMIC_FTRACE 三个开关，并显式打开 KPROBES / BPF_EVENTS。
+cat >> .config <<'CFGEOF'
+CONFIG_KERNEL_FTRACE=y
+CONFIG_KERNEL_FUNCTION_TRACER=y
+CONFIG_KERNEL_DYNAMIC_FTRACE=y
+CONFIG_KERNEL_KPROBES=y
+CONFIG_KERNEL_BPF_EVENTS=y
+CFGEOF
+
+# 这几个是 KERNEL_* 开关，要经过一次 defconfig 才会落进最终 .config，
+# 被依赖静默丢弃的话编译照样能过但固件里仍然没有 ftrace，所以这里先解析再断言。
+make defconfig >/dev/null 2>&1 || true
+for opt in CONFIG_KERNEL_FTRACE CONFIG_KERNEL_FUNCTION_TRACER CONFIG_KERNEL_DYNAMIC_FTRACE CONFIG_KERNEL_KPROBES CONFIG_KERNEL_BPF_EVENTS; do
+  if ! grep -q "^${opt}=y" .config; then
+    echo "ERROR: ${opt} 未能进入 .config，honk 的 UDP 探针仍会不可用" >&2
+    exit 1
+  fi
+done
+echo "已打开内核 FTRACE / FUNCTION_TRACER / DYNAMIC_FTRACE / KPROBES / BPF_EVENTS（honk UDP 探针依赖）"
+
 # ===== 定制：避免拉入 Rust 工具链 =====
 # geoview / shadowsocks-rust 会触发 rust host 编译，而 rust 1.96 的 ci-llvm 预编译包
 # 在 ci-artifacts.rust-lang.org 上返回 404，直接导致 Compile 阶段失败
