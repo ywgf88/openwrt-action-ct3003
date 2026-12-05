@@ -55,10 +55,20 @@ CFGEOF
 
 # ===== 定制：honk 必需的内核选项 =====
 # honk 加载 eBPF 时把 BTF 当目标描述，缺了启动直接 kernel_requirements_unmet。
-# DEB 依赖（BPF / BPF_JIT / BPF_SYSCALL / NET_SCHED / NF_TABLES 系列）在
+# 其余内核项（BPF / BPF_JIT / BPF_SYSCALL / NET_SCHED / NF_TABLES 系列）在
 # target/linux/generic/config-6.12 里本就是 y，NET_CLS_ACT / NET_SCH_INGRESS 由
 # kmod-sched-core 带出，NET_CLS_BPF 由 kmod-sched-bpf 带出，这里只需补 BTF。
-# 打开 BTF 会顺带把 KERNEL_BPF_EVENTS 默认置为 y，并要编 tools/dwarves 里的 pahole。
+#
+# 关键坑（2026-12-05 实测）：config/Config-kernel.in 里 KERNEL_DEBUG_INFO_BTF 的
+# 依赖是 `depends on KERNEL_DEBUG_INFO && !KERNEL_DEBUG_INFO_REDUCED`，
+# 而四份 config 都带着 CONFIG_KERNEL_DEBUG_INFO_REDUCED=y，kconfig 会把 BTF 静默
+# 丢掉 —— 编译照样成功，但固件里 /sys/kernel/btf/vmlinux 不存在。所以必须先关掉 REDUCED。
+sed -i 's/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y/# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set/' .config
+if grep -q '^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config; then
+  echo "ERROR: KERNEL_DEBUG_INFO_REDUCED 未能关闭，BTF 会被 kconfig 丢弃" >&2
+  exit 1
+fi
+
 cat >> .config <<'CFGEOF'
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
 CFGEOF
