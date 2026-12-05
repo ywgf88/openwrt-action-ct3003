@@ -86,8 +86,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 默认 IP | `192.168.1.1` → `192.168.10.1` |
-| 代理 | 关闭 `luci-app-openclash`，追加 Passwall2 与内核 |
-| 附加 | 克隆 `luci-app-adguardhome` 源码 |
+| 代理 | 关闭 `luci-app-openclash`；移除 Passwall2 / xray-core / sing-box，改用 honk（eBPF 透明代理）+ 内核 BTF |
+| 附加 | 不装 AdGuardHome（clone 已去掉，config 里两个包都是 not set） |
 
 默认主题的两处 `sed`（替换 `feeds/luci/collections/luci/Makefile` 里的 bootstrap）都是注释状态，Argon 实际由主题包自带的 `root/etc/uci-defaults/30_luci-theme-argon` 在首启写入 `luci.main.mediaurlbase=/luci-static/argon` 生效。
 

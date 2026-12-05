@@ -19,7 +19,9 @@ sed -i 's/192.168.1.1/192.168.10.1/g' package/base-files/files/bin/config_genera
 # Modify hostname
 #sed -i 's/OpenWrt/P3TERX-Router/g' package/base-files/files/bin/config_generate
 
-git clone -b main --single-branch --filter=blob:none https://github.com/sirpdboy/luci-app-adguardhome package/luci-app-adguardhome
+# 原先这里会 git clone sirpdboy/luci-app-adguardhome 到 package/。
+# 4 份 config 里 luci-app-adguardhome / adguardhome 一直是 not set，插件从来没进过固件，
+# 这个 clone 纯属空转，已删除。以后要 AdGuardHome 再加回并显式 CONFIG_PACKAGE_luci-app-adguardhome=y。
 
 # ===== 定制：移除 openclash =====
 sed -i 's/^CONFIG_PACKAGE_luci-app-openclash=y/# CONFIG_PACKAGE_luci-app-openclash is not set/' .config
