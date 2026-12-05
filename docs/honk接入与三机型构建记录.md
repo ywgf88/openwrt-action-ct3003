@@ -152,3 +152,6 @@ ls /etc/config/honk; uci show honk
 - [ ] 三机型实测 CoreMark（1.3 GHz 基线 ~4300，1.6 GHz ~5377）
 - [ ] 360T7 构建收尾并核对体积
 - [ ] README 体积/结论表更新
+## 相关文档
+
+- [honk 分流配置与节点命名](./honk分流配置与节点命名.md) —— 订阅落地、节点键命名、OpenAI/Claude/TikTok/YouTube 四条分流的最终配置与验证结果。
