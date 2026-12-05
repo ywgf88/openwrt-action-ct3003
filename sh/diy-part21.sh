@@ -105,6 +105,20 @@ for opt in CONFIG_KERNEL_FTRACE CONFIG_KERNEL_FUNCTION_TRACER CONFIG_KERNEL_DYNA
 done
 echo "已打开内核 FTRACE / FUNCTION_TRACER / DYNAMIC_FTRACE / KPROBES / BPF_EVENTS（honk UDP 探针依赖）"
 
+# ===== 定制：补齐 sch_fq（BBR 的 pacing qdisc）=====
+# 固件默认只有 sch_fq_codel，没有 sch_fq 模块，net.core.default_qdisc=fq 会写失败
+# （sysctl: write error: No such file or directory）。sch_fq 在 kmod-sched 包里
+# （KernelPackage/sched 的 CONFIG_NET_SCH_FQ），而 kmod-sched 默认不打进固件。
+cat >> .config <<'CFGEOF'
+CONFIG_PACKAGE_kmod-sched=y
+CFGEOF
+
+if ! grep -q '^CONFIG_PACKAGE_kmod-sched=y' .config; then
+  echo "ERROR: kmod-sched 未进入 .config，sch_fq 仍然缺失" >&2
+  exit 1
+fi
+echo "已加入 kmod-sched（提供 sch_fq，配合 BBR 使用 fq qdisc）"
+
 # ===== 定制：避免拉入 Rust 工具链 =====
 # geoview / shadowsocks-rust 会触发 rust host 编译，而 rust 1.96 的 ci-llvm 预编译包
 # 在 ci-artifacts.rust-lang.org 上返回 404，直接导致 Compile 阶段失败
