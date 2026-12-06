@@ -75,3 +75,36 @@ feed 的 Makefile 里 `HONK_ASSET_AARCH64`/`HONK_HASH_AARCH64` 都是 `?=`，`ge
 
 - 二进制文件 12 MB 随仓库分发，升级核心时记得同步更新 `diy-part21.sh` 里的文件名与 sha256。
 - 上游升版时不要直接覆盖：先确认 `CORE_COMMIT`、rust 版本、补丁上下文是否变化，再重编并测试 `config validate` 与启动。
+
+## CI 产物验证（2026-12-06，commit 2e5f366）
+
+- 触发 `ct3003 25.12` 工作流，run `47602499065`，head `2e5f366`，03:17Z → 06:58Z，约 3 小时 40 分，全部步骤 success。
+- Release `ct3003-25.12-2026.12.06` 的四个资产被本次产物覆盖：`squashfs-sysupgrade.itb` 38.2 MB；系统为 ImmortalWrt 25.12-SNAPSHOT `r38614-458d2f7e92`，内核 6.12.116。
+- 从 sysupgrade 镜像里抽出 `/usr/bin/honk-core` 核对：
+  - `strings` 里有 177 处 `/home/yang/honkbuild/...` 编译路径，CI 上游编译不会出现，说明固件里就是本机 WSL 编译的核心；
+  - 同时存在 `configuration_valid`、`/var/run/honk/core-ready-` 等补丁特征；
+  - 镜像内文件 27,894,500 字节、`no section header`，是 `RSTRIP` 完整 strip 的结果，与 tar.gz 中 27,895,904 字节的 sha256 不同属正常。
+- 同镜像内 `lib/modules/6.12.116/` 含 `sch_fq.ko`、`tcp_bbr.ko`、`sch_htb.ko`，fq/bbr 能力随固件一起发。
+
+## 刷机与恢复（CT3003，2026-12-06）
+
+设备不在 192.168.10.1 时先上电，PC 连 `ImmortalWrt-2.4G`；Windows 的 `netsh wlan show networks` 结果会缓存，看不到新 SSID 时断线重连一次强制扫描即可。
+
+1. 备份：设备上 `tar -czf /tmp/c3-bk.tar.gz -C / etc/honk etc/config/honk etc/sysctl.conf etc/rc.local usr/share/v2ray/geoip.dat usr/share/v2ray/geosite.dat`，pscp 拉回本地（4.99 MB，sha256 `1a8641c1…c516`）。
+2. 上传新镜像到 `/tmp/fw.itb`（40,026,697 字节，sha256 `35448515…7763f`），设备上 `sha256sum` 复核一致。
+3. 刷机：`sysupgrade -F -n /tmp/fw.itb`。报 `upgrade: Commencing upgrade. Closing all shell sessions.`，随后 ubus 调用因断连报 `Connection failed`，属正常现象。
+4. 重启后 `-n` 清掉了 `/etc`，SSH host key 换成 `SHA256:lxZEhpQCkPX+h/Lt5Fb2kJcd9liiure3qLIyIg+D0LQ`，脚本里要同步改。
+5. 恢复：pscp 回传备份包 → `tar -xzf bk.tar.gz -C /` → `chmod 600 /etc/honk/system.dae secrets.dae`、`chmod 700 /etc/honk/state` → `uci set honk.main.enabled=1 && uci commit honk`（`-n` 后该值会变 0，必须重设） → `sysctl -p` → `/etc/init.d/honk restart`。
+
+恢复后实测：
+
+- `honk-core v0.1.0-beta.7`，`/usr/bin/honk-core` 27,894,500 字节（固件自带，无需再传）
+- 服务 running，日志 `Router ready with 18 compiled routes`、`Registered 30/32 nodes`、native API `0.0.0.0:9527`
+- `net.core.default_qdisc=fq`、`net.ipv4.tcp_congestion_control=bbr`，`UDP receive trace unavailable` 计数 0，无 ERROR
+- PC 经路由器实测：chatgpt 200、youtube 302、tiktok 200、google 200、baidu 200
+- MetaCubeX geodata 已随备份恢复（geoip 16.7 MB、geosite 4.4 MB）
+
+## 已知坑
+
+- `-F -n` 之后默认 LAN 密码仍是 `Yangyawen@520`（由镜像 `files/` 覆盖层决定），但 SSH host key 一定会变。
+- 备份打包必须用 `tar -C /` 加根相对路径；在 `/tmp` 下直接 `tar czf ... etc/honk` 会打出 29 字节的空包。
