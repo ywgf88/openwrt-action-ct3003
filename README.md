@@ -1,6 +1,6 @@
 # openwrt-action-ct3003 · ImmortalWrt mt798x 自用固件
 
-自用的 ImmortalWrt（mt798x 分支）GitHub Actions 编译仓库，主设备为 **Cetron CT3003**，同时附带 360T7、RAX3000M 的编译流水线。固件默认只有 IPv4、默认主题 Argon、代理统一用 PassWall2，成品发布在本仓库 [Releases](../../releases)。
+自用的 ImmortalWrt（mt798x 分支）GitHub Actions 编译仓库，主设备为 **Cetron CT3003**，同时附带 360T7、RAX3000M 的编译流水线。固件默认只有 IPv4、默认主题 Argon、代理统一用 honk（eBPF 透明代理），成品发布在本仓库 [Releases](../../releases)。
 
 > 已移除 24.10 支线（`padavanonly/immortalwrt-mt798x-24.10`，含原 ASR3000 流水线），本仓库现在只编译 **25.12**（`chasey-dev/immortalwrt-mt798x-rebase`，Linux 6.12 · GCC 14.3 · apk）。
 
@@ -32,6 +32,9 @@
 
 > RAX3000M 的刷机 / CPU 超频 BL2 实操（含 md5 校验、分区校验、频率验证与回滚）见
 > [`docs/RAX3000M-BL2超频刷写记录.md`](docs/RAX3000M-BL2超频刷写记录.md)。
+>
+> honk 内核调优（ftrace / `sch_fq` + BBR）刷机验证与 TikTok 分流 `domain++` 修复见
+> [`docs/honk内核调优刷机与TikTok分流修复.md`](docs/honk内核调优刷机与TikTok分流修复.md)。
 
 **内置跑分工具**：固件已带 `/usr/bin/coremark`（静态 aarch64 二进制，三个机型通用），
 开机后直接 `coremark` 即可跑 CoreMark 1.0（默认 110000 次迭代约 20 秒）。
@@ -41,7 +44,7 @@
 
 **代理 / 分流**
 
-- `sh/diy-part21.sh` 追加：`luci-app-passwall2` + `luci-i18n-passwall2-zh-cn`，内核带 `xray-core`、`sing-box`、`v2ray-geoip`、`v2ray-geosite`；OpenClash 已显式关闭
+- `sh/diy-part21.sh` 追加：`luci-app-honk`（honk-core + Doona 面板），内核带 BTF、`CONFIG_FUNCTION_TRACER`/`CONFIG_DYNAMIC_FTRACE`（修 honk UDP 探针 EINVAL）、`kmod-sched`（提供 `sch_fq`，配合 BBR）；Passwall2 / xray-core / sing-box 已移除，OpenClash 显式关闭
 
 **主题**
 
@@ -77,7 +80,7 @@
 
 - `u-boot-mt7981_cetron_ct3003`、`trusted-firmware-a-mt7981-*`、`fitblk`、`fit-check-sign`
 
-> 配置里 `luci-app-passwall_INCLUDE_*` 这几项是上游模板残留，`luci-app-passwall` 主体包并未启用，不必按它判断固件里有 Passwall（实际装的是 Passwall2）。
+> 配置里 `luci-app-passwall_INCLUDE_*` 这几项是上游模板残留，`luci-app-passwall` 主体包并未启用，不必按它判断固件里有 Passwall（实际装的是 honk）。
 
 ## 定制点
 
