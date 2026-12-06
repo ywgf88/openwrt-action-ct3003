@@ -108,3 +108,19 @@ feed 的 Makefile 里 `HONK_ASSET_AARCH64`/`HONK_HASH_AARCH64` 都是 `?=`，`ge
 
 - `-F -n` 之后默认 LAN 密码仍是 `Yangyawen@520`（由镜像 `files/` 覆盖层决定），但 SSH host key 一定会变。
 - 备份打包必须用 `tar -C /` 加根相对路径；在 `/tmp` 下直接 `tar czf ... etc/honk` 会打出 29 字节的空包。
+## 管理面端口收敛（2026-12-06）
+
+刷完 `-n` 后 uhttpd 与 honk native API 都是 `0.0.0.0` 监听，虽然 wan 区 `input=REJECT` 兜住了，但没必要暴露到所有网卡。
+
+```sh
+uci delete uhttpd.main.listen_http
+uci add_list uhttpd.main.listen_http=192.168.10.1:80
+uci commit uhttpd && /etc/init.d/uhttpd restart
+
+sed -i "s|0.0.0.0:9527|192.168.10.1:9527|" /etc/honk/config.dae
+/etc/init.d/honk restart
+```
+
+结果：`netstat -lntp` 只剩 `192.168.10.1:80/uhttpd`、`192.168.10.1:9527/honk-core`、`192.168.10.1:7681/ttyd`（ttyd 本来就是 `@lan`）；LuCI 200，chatgpt/tiktok/baidu 仍 200。
+
+注意：`honk.main.system_managed=1`，如果之后用 LuCI 的 Honk 页面重写配置，`listen` 可能被生成回默认值，改完要复查 `grep -n listen /etc/honk/config.dae`。
