@@ -19,16 +19,10 @@ sed -i 's/192.168.1.1/192.168.10.1/g' package/base-files/files/bin/config_genera
 # Modify hostname
 #sed -i 's/OpenWrt/P3TERX-Router/g' package/base-files/files/bin/config_generate
 
-# 原先这里会 git clone sirpdboy/luci-app-adguardhome 到 package/。
-# 4 份 config 里 luci-app-adguardhome / adguardhome 一直是 not set，插件从来没进过固件，
-# 这个 clone 纯属空转，已删除。以后要 AdGuardHome 再加回并显式 CONFIG_PACKAGE_luci-app-adguardhome=y。
-
 # ===== 定制：移除 openclash =====
 sed -i 's/^CONFIG_PACKAGE_luci-app-openclash=y/# CONFIG_PACKAGE_luci-app-openclash is not set/' .config
 
 # ===== 定制：移除 passwall(v1) =====
-# 配置文件里原本是 CONFIG_PACKAGE_luci-app-passwall=y，这里统一关掉 v1（含它的子选项和中文语言包），
-# 避免改 4 份 config 漏改。v1 的 feed 也不再引入。
 sed -i 's/^CONFIG_PACKAGE_luci-app-passwall=y/# CONFIG_PACKAGE_luci-app-passwall is not set/' .config
 sed -i 's/^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_\([A-Za-z0-9_]*\)=y/# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_\1 is not set/' .config
 sed -i 's/^CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y/# CONFIG_PACKAGE_luci-i18n-passwall-zh-cn is not set/' .config
@@ -38,72 +32,29 @@ if grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config; then
 fi
 echo "已移除 passwall(v1)"
 
-# ===== 定制：用 honk 取代 passwall2 作为唯一透明代理 =====
-# honk 需要内核 6.12（本分支 KERNEL_PATCHVER:=6.12 满足）+ BTF。
-# 关掉 passwall2 及其依赖的 xray/sing-box，避免与 passwall2 抢 tproxy；
-# v2ray-geoip / v2ray-geosite 保留，honk 复用同一份 /usr/share/v2ray。
+# ===== 定制：用 Nikki（Mihomo 内核）取代 honk，作为唯一透明代理 =====
+# Nikki 走 nftables TPROXY + TUN，不需要 honk 那套 eBPF / BTF / ftrace 内核改造；
+# 内核依赖（kmod-nft-tproxy、kmod-nft-socket、kmod-tun、kmod-dummy、kmod-inet-diag）
+# 由 nikki 的 DEPENDS 自动带入，这里只需挑明选型：
+#   内核用 mihomo-meta（稳定版，PROVIDES mihomo），显式排掉 mihomo-alpha，避免二者争虚拟包。
+# 同时关掉 passwall2 / xray / sing-box，避免与 Nikki 抢 tproxy 与 nft 规则。
 cat >> .config <<'CFGEOF'
 # CONFIG_PACKAGE_luci-app-passwall2 is not set
 # CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn is not set
 # CONFIG_PACKAGE_xray-core is not set
 # CONFIG_PACKAGE_sing-box is not set
-CONFIG_PACKAGE_honk=y
-CONFIG_PACKAGE_luci-app-honk=y
-CONFIG_PACKAGE_v2ray-geoip=y
-CONFIG_PACKAGE_v2ray-geosite=y
+# CONFIG_PACKAGE_mihomo-alpha is not set
+CONFIG_PACKAGE_mihomo-meta=y
+CONFIG_PACKAGE_nikki=y
+CONFIG_PACKAGE_luci-app-nikki=y
+CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
 CFGEOF
 
-# ===== 定制：honk 必需的内核选项 =====
-# honk 加载 eBPF 时把 BTF 当目标描述，缺了启动直接 kernel_requirements_unmet。
-# 其余内核项（BPF / BPF_JIT / BPF_SYSCALL / NET_SCHED / NF_TABLES 系列）在
-# target/linux/generic/config-6.12 里本就是 y，NET_CLS_ACT / NET_SCH_INGRESS 由
-# kmod-sched-core 带出，NET_CLS_BPF 由 kmod-sched-bpf 带出，这里只需补 BTF。
-#
-# 关键坑（2026-12-05 实测）：config/Config-kernel.in 里 KERNEL_DEBUG_INFO_BTF 的
-# 依赖是 `depends on KERNEL_DEBUG_INFO && !KERNEL_DEBUG_INFO_REDUCED`，
-# 而四份 config 都带着 CONFIG_KERNEL_DEBUG_INFO_REDUCED=y，kconfig 会把 BTF 静默
-# 丢掉 —— 编译照样成功，但固件里 /sys/kernel/btf/vmlinux 不存在。所以必须先关掉 REDUCED。
-sed -i 's/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y/# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set/' .config
-if grep -q '^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config; then
-  echo "ERROR: KERNEL_DEBUG_INFO_REDUCED 未能关闭，BTF 会被 kconfig 丢弃" >&2
+if ! grep -q '^CONFIG_PACKAGE_luci-app-nikki=y' .config; then
+  echo "ERROR: luci-app-nikki 未进入 .config，检查 nikki feed 是否添加成功" >&2
   exit 1
 fi
-
-cat >> .config <<'CFGEOF'
-CONFIG_KERNEL_DEBUG_INFO_BTF=y
-CFGEOF
-
-if ! grep -q '^CONFIG_PACKAGE_honk=y' .config; then
-  echo "ERROR: honk 未进入 .config，检查 honk feed 是否添加成功" >&2
-  exit 1
-fi
-echo "已移除 passwall2 / xray-core / sing-box，改为 honk + BTF 内核"
-
-# ===== 定制：honk 的 UDP 接收探针需要内核 tracing =====
-# honk 用 fentry/fexit 挂 __skb_recv_udp 来拿 UDP 流的内核路由证据（Doona 的 UDP 流可见性靠它）。
-# ImmortalWrt 默认不编 FTRACE，MT7981 (aarch64) 上表现为 BPF_PROG_LOAD 返回 EINVAL：
-#   WARN honk_core::ebpf::real::programs: kernel UDP trace attach unavailable
-#   error=load honk_udp_receive_candidate on __skb_recv_udp: Invalid argument (os error 22)
-# TCP 代理不受影响，但 UDP 流在面板里不可观测（上游 daeuniverse/honk#442 的结论）。
-# 补 FTRACE / FUNCTION_TRACER / DYNAMIC_FTRACE 三个开关，并显式打开 KPROBES / BPF_EVENTS。
-cat >> .config <<'CFGEOF'
-CONFIG_KERNEL_FTRACE=y
-CONFIG_KERNEL_FUNCTION_TRACER=y
-CONFIG_KERNEL_DYNAMIC_FTRACE=y
-CONFIG_KERNEL_KPROBES=y
-CONFIG_KERNEL_BPF_EVENTS=y
-CFGEOF
-
-# 这几个是 KERNEL_* 开关，要经过一次 defconfig 才会落进最终 .config，
-# 被依赖静默丢弃的话编译照样能过但固件里仍然没有 ftrace，所以这里先解析再断言。
-make defconfig >/dev/null 2>&1 || true
-for opt in CONFIG_KERNEL_FTRACE CONFIG_KERNEL_FUNCTION_TRACER CONFIG_KERNEL_DYNAMIC_FTRACE CONFIG_KERNEL_KPROBES CONFIG_KERNEL_BPF_EVENTS; do
-  if ! grep -q "^${opt}=y" .config; then
-    echo "ERROR: ${opt} 未能进入 .config，honk 的 UDP 探针仍会不可用" >&2
-    exit 1
-  fi
-done
-echo "已打开内核 FTRACE / FUNCTION_TRACER / DYNAMIC_FTRACE / KPROBES / BPF_EVENTS（honk UDP 探针依赖）"
+echo "已移除 passwall2 / xray-core / sing-box，改为 nikki + mihomo-meta"
 
 # ===== 定制：补齐 sch_fq（BBR 的 pacing qdisc）=====
 # 固件默认只有 sch_fq_codel，没有 sch_fq 模块，net.core.default_qdisc=fq 会写失败
@@ -214,21 +165,6 @@ if hit == 0:
     sys.exit('MT7981 OC: 没找到任何 bl2 分区节点，中止构建')
 print('MT7981 OC: 共处理 %d 处 bl2 分区，内核将允许 mtd write bl2' % hit)
 PYEOF
-fi
-# ===== 定制：用自编 honk-core 替换 feed 的预编译核心 =====
-# 核心在 WSL 里交叉编译（aarch64-unknown-linux-musl，commit f7415d0，含 config-validate 补丁），
-# 随仓库 honk-core/ 目录分发；这里只覆盖 feed Makefile 的下载地址与校验值，不改上游包。
-if [ -f feeds/honk/honk/Makefile ]; then
-  cat > feeds/honk/honk/generated-stage.mk <<'HONKEOF'
-# Generated by sh/diy-part21.sh; do not commit.
-HONK_SOURCE_TAG:=honk-core-f7415d0-aarch64
-HONK_SOURCE_URL:=https://raw.githubusercontent.com/ywgf88/openwrt-action-ct3003/main/honk-core
-HONK_ASSET_AARCH64:=honk-core-f7415d0ac505e330cf22bda562719d396e6b9a26-aarch64.tar.gz
-HONK_HASH_AARCH64:=9798887fec41017ff7968a174f24ee49eaab5b076c67d118b5ac9d5b20709169
-HONKEOF
-  echo "honk: 已切换为仓库自编核心（feeds/honk/honk/generated-stage.mk）"
-else
-  echo "WARN: feeds/honk/honk/Makefile 缺失，跳过 honk 核心覆盖"
 fi
 
 # ===== 定制结束 =====
