@@ -1,6 +1,6 @@
 # openwrt-action-ct3003 · ImmortalWrt mt798x 自用固件
 
-自用的 ImmortalWrt（mt798x 分支）GitHub Actions 编译仓库，主设备为 **Cetron CT3003**，同时附带 360T7、RAX3000M 的编译流水线。固件默认只有 IPv4、默认主题 Argon、代理统一用 honk（eBPF 透明代理），成品发布在本仓库 [Releases](../../releases)。
+自用的 ImmortalWrt（mt798x 分支）GitHub Actions 编译仓库，主设备为 **Cetron CT3003**，同时附带 360T7、RAX3000M 的编译流水线。固件默认只有 IPv4、默认主题 Argon、代理统一用 **Nikki**（Mihomo 内核 + LuCI，nftables TPROXY/TUN），成品发布在本仓库 [Releases](../../releases)。
 
 > 已移除 24.10 支线（`padavanonly/immortalwrt-mt798x-24.10`，含原 ASR3000 流水线），本仓库现在只编译 **25.12**（`chasey-dev/immortalwrt-mt798x-rebase`，Linux 6.12 · GCC 14.3 · apk）。
 
@@ -33,8 +33,9 @@
 > RAX3000M 的刷机 / CPU 超频 BL2 实操（含 md5 校验、分区校验、频率验证与回滚）见
 > [`docs/RAX3000M-BL2超频刷写记录.md`](docs/RAX3000M-BL2超频刷写记录.md)。
 >
-> honk 内核调优（ftrace / `sch_fq` + BBR）刷机验证与 TikTok 分流 `domain++` 修复见
-> [`docs/honk内核调优刷机与TikTok分流修复.md`](docs/honk内核调优刷机与TikTok分流修复.md)。
+> 历史记录（honk 时代，替换为 Nikki 后仅作留档）：honk 内核调优（ftrace / `sch_fq` + BBR）刷机验证与 TikTok 分流 `domain++` 修复见
+> [`docs/honk内核调优刷机与TikTok分流修复.md`](docs/honk内核调优刷机与TikTok分流修复.md)；
+> 接入与自编核心分别见 `docs/honk接入与三机型构建记录.md`、`docs/honk自编核心构建.md`。
 
 **内置跑分工具**：固件已带 `/usr/bin/coremark`（静态 aarch64 二进制，三个机型通用），
 开机后直接 `coremark` 即可跑 CoreMark 1.0（默认 110000 次迭代约 20 秒）。
@@ -44,7 +45,8 @@
 
 **代理 / 分流**
 
-- `sh/diy-part21.sh` 追加：`luci-app-honk`（honk-core + Doona 面板），内核带 BTF、`CONFIG_FUNCTION_TRACER`/`CONFIG_DYNAMIC_FTRACE`（修 honk UDP 探针 EINVAL）、`kmod-sched`（提供 `sch_fq`，配合 BBR）；Passwall2 / xray-core / sing-box 已移除，OpenClash 显式关闭
+- `sh/diy-part1.sh` 加入 `nikkinikki-org/OpenWrt-nikki` 源；`sh/diy-part21.sh` 选装 `mihomo-meta`（Mihomo 稳定内核，排掉 `mihomo-alpha`）+ `nikki` + `luci-app-nikki` + `luci-i18n-nikki-zh-cn`，另加 `kmod-sched`（提供 `sch_fq`，配合 BBR）；Passwall2 / xray-core / sing-box 已移除，OpenClash 显式关闭
+- Nikki 走 nftables TPROXY + TUN，内核依赖（`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-tun`、`kmod-dummy`、`kmod-inet-diag`）全部由包依赖自动带入，**不再需要 honk 时代的 BTF / ftrace 内核改造**，也就去掉了 `KERNEL_DEBUG_INFO_BTF`、`FUNCTION_TRACER`、`DYNAMIC_FTRACE`、`KPROBES`、`BPF_EVENTS` 这几个开关
 
 **主题**
 
@@ -80,7 +82,7 @@
 
 - `u-boot-mt7981_cetron_ct3003`、`trusted-firmware-a-mt7981-*`、`fitblk`、`fit-check-sign`
 
-> 配置里 `luci-app-passwall_INCLUDE_*` 这几项是上游模板残留，`luci-app-passwall` 主体包并未启用，不必按它判断固件里有 Passwall（实际装的是 honk）。
+> 配置里 `luci-app-passwall_INCLUDE_*` 这几项是上游模板残留，`luci-app-passwall` 主体包并未启用，不必按它判断固件里有 Passwall（实际装的是 Nikki）。
 
 ## 定制点
 
@@ -89,7 +91,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 默认 IP | `192.168.1.1` → `192.168.10.1` |
-| 代理 | 关闭 `luci-app-openclash`；移除 Passwall2 / xray-core / sing-box，改用 honk（eBPF 透明代理）+ 内核 BTF |
+| 代理 | 关闭 `luci-app-openclash`；移除 Passwall2 / xray-core / sing-box，改用 Nikki（Mihomo 内核，nftables TPROXY/TUN） |
 | 附加 | 不装 AdGuardHome（clone 已去掉，config 里两个包都是 not set） |
 
 默认主题的两处 `sed`（替换 `feeds/luci/collections/luci/Makefile` 里的 bootstrap）都是注释状态，Argon 实际由主题包自带的 `root/etc/uci-defaults/30_luci-theme-argon` 在首启写入 `luci.main.mediaurlbase=/luci-static/argon` 生效。
