@@ -172,13 +172,13 @@ jobs:
 
           case "$DEVICE" in
             cetron_ct3003-ubootmod)
-              SYMBOL='CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cetron_ct3003-ubootmod=y'
+              SYMBOL='CONFIG_TARGET_mediatek_filogic_DEVICE_cetron_ct3003-ubootmod=y'
               PROFILE='CONFIG_TARGET_PROFILE="DEVICE_cetron_ct3003-ubootmod"' ;;
             cmcc_rax3000m)
-              SYMBOL='CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_rax3000m=y'
+              SYMBOL='CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m=y'
               PROFILE='CONFIG_TARGET_PROFILE="DEVICE_cmcc_rax3000m"' ;;
             qihoo_360t7)
-              SYMBOL='CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_qihoo_360t7=y'
+              SYMBOL='CONFIG_TARGET_mediatek_filogic_DEVICE_qihoo_360t7=y'
               PROFILE='CONFIG_TARGET_PROFILE="DEVICE_qihoo_360t7"' ;;
             *) echo "::error::unsupported device $DEVICE"; exit 1 ;;
           esac
