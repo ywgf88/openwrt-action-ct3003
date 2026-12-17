@@ -168,7 +168,10 @@ jobs:
           set -euo pipefail
           cd openwrt
           sed -i 's/\r$//' .config
-          make defconfig
+          # 上游 packages feed 中部分包(如 dnsdist/snort3)的 Kconfig 有自依赖,
+          # make defconfig 会报 recursive dependency 并返回非 0, 但 .config 仍正确写出。
+          # 这里容忍其退出码, 真正的正确性由下方 grep 校验保证。
+          make defconfig || echo "::warning::make defconfig returned non-zero (upstream Kconfig recursive deps); .config written, continuing validation"
 
           case "$DEVICE" in
             cetron_ct3003-ubootmod)
