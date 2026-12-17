@@ -20,7 +20,7 @@
 # 取代此前的 honk（eBPF）。Nikki 官方源同时提供 nikki（守护/防火墙编排）、
 # luci-app-nikki（LuCI 界面）、luci-i18n-nikki-zh-cn（中文）与 mihomo-meta（内核，PROVIDES mihomo）。
 # 要求：OpenWrt >= 24.10、内核 >= 5.13（本分支 6.12 满足）、firewall4（fw4 默认）。
-echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> "feeds.conf.default"
+echo "src-git nikki https://github.com/ywgf88/OpenWrt-nikki.git;feat/subscription-auto-update" >> "feeds.conf.default"
 
 # 说明：原 passwall_packages 源只用于给 honk 提供 v2ray-geoip/geosite，
 # 四份 config 里这两个包从未启用（均为 not set），换 Nikki 后不再需要，已移除该源。
