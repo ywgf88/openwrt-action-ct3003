@@ -58,6 +58,13 @@ env:
   DIY_P2_SH: sh/diy-part21.sh
   MT7981_OC: "1"
   TZ: Asia/Shanghai
+  # 构建缓存：dl 源码包 / toolchain / ccache 均放 /workdir 下，跨 run 复用
+  # 注：OpenWrt rules.mk 会自行 export CCACHE_DIR/CCACHE_BASEDIR/CCACHE_COMPILERCHECK，
+  #     故目录以 .config 里的 CONFIG_CCACHE_DIR 为准，这里只保留 ccache 通用参数
+  CCACHE_DIR: /workdir/ccache
+  CCACHE_NOHASHDIR: "true"
+  CCACHE_SLOPPINESS: time_macros
+  CCACHE_MAXSIZE: 1.5G
 
 jobs:
   build:
@@ -74,7 +81,7 @@ jobs:
           sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force || true
           sudo -E apt-get -qq update
-          sudo -E apt-get -qq install build-essential autoconf automake autopoint binutils bison bc cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext git haveged lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libz-dev patch pkgconf python3 python3-pip python3-ply python3-pyelftools re2c rsync scons squashfs-tools subversion swig texinfo unzip wget zstd lz4
+          sudo -E apt-get -qq install build-essential autoconf automake autopoint binutils bison bc ccache cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext git haveged lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libz-dev patch pkgconf python3 python3-pip python3-ply python3-pyelftools re2c rsync scons squashfs-tools subversion swig texinfo unzip wget zstd lz4
           sudo -E apt-get -qq autoremove --purge
           sudo -E apt-get -qq clean
           sudo timedatectl set-timezone "$TZ"
@@ -86,6 +93,21 @@ jobs:
         run: |
           git clone --depth 1 --single-branch -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt
           ln -sfn /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+          mkdir -p /workdir/dl /workdir/ccache
+          ln -sfn /workdir/dl openwrt/dl
+          ln -sfn /workdir/ccache openwrt/.ccache
+
+      - name: Restore build cache (dl / toolchain / ccache)
+        uses: actions/cache@v4
+        with:
+          path: |
+            /workdir/dl
+            /workdir/ccache
+            /workdir/openwrt/staging_dir/host
+            /workdir/openwrt/staging_dir/toolchain-*
+          key: owrt-${{ inputs.project }}-${{ github.run_id }}
+          restore-keys: |
+            owrt-${{ inputs.project }}-
 
       - name: Load custom feeds
         run: |
@@ -168,6 +190,9 @@ jobs:
           set -euo pipefail
           cd openwrt
           sed -i 's/\r$//' .config
+          # 启用 ccache，配合 /workdir/ccache 缓存：第二次起未改动的源码直接命中
+          grep -q '^CONFIG_CCACHE=y$' .config || echo 'CONFIG_CCACHE=y' >> .config
+          grep -q '^CONFIG_CCACHE_DIR=' .config || echo 'CONFIG_CCACHE_DIR="/workdir/ccache"' >> .config
           # 上游 packages feed 中部分包(如 dnsdist/snort3)的 Kconfig 有自依赖,
           # make defconfig 会报 recursive dependency 并返回非 0, 但 .config 仍正确写出。
           # 这里容忍其退出码, 真正的正确性由下方 grep 校验保证。
@@ -214,6 +239,10 @@ jobs:
           cd openwrt
           make download -j16 || true
           make -j"$(nproc)" || make -j1 V=s
+
+      - name: Show ccache stats
+        if: always()
+        run: ccache -s || true
 
       - name: Collect artifacts
         env:
