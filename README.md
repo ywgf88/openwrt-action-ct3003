@@ -58,6 +58,14 @@
 - `luci-app-upnp` + `miniupnpd-nftables`
 - `knot-resolver`（dnstap）DNS 组件
 
+**无线漫游与 Mesh**
+
+- `dawn` + `luci-app-dawn` + 中文语言包：提供 802.11k/v/r 多 AP 漫游，配置通过 `umdns` 发现同网段节点
+- `wpad-mesh-openssl`：提供 802.11s Mesh 所需的 hostapd/wpa_supplicant 功能
+- `mesh11sd`：自动维护 802.11s Mesh 配置与节点连接
+
+> Dawn 负责多个 AP 之间的终端漫游，802.11s Mesh 负责无线回程，二者是不同功能。CT3003 使用 MTK `mt_wifi` 驱动；如果刷入后 LuCI 里仍不显示 Mesh 模式，说明该闭源驱动没有提供对应的 cfg80211 Mesh 接口，此时可使用网线回程配合 Dawn 漫游，或改用支持 `mt76` 的构建。
+
 **家庭场景工具（三套 config 统一启用）**
 
 | 插件 | 作用 | 说明 |

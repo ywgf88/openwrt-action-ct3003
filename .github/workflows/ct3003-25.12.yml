@@ -85,6 +85,21 @@ jobs:
         cd openwrt
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
+    - name: Validate mesh and roaming packages
+      run: |
+        set -e
+        cd openwrt
+        make defconfig
+        for pkg in wpad-mesh-openssl mesh11sd dawn luci-app-dawn luci-i18n-dawn-zh-cn umdns; do
+          grep -q "^CONFIG_PACKAGE_${pkg}=y" .config \
+            || { echo "ERROR: Mesh/roaming package ${pkg} is missing after make defconfig" >&2; exit 1; }
+        done
+        if grep -q '^CONFIG_PACKAGE_wpad-openssl=y' .config; then
+          echo "ERROR: plain wpad-openssl conflicts with wpad-mesh-openssl" >&2
+          exit 1
+        fi
+        echo "Mesh and roaming package checks passed"
+
     - name: Download package
       id: package
       run: |
