@@ -32,29 +32,36 @@ if grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config; then
 fi
 echo "已移除 passwall(v1)"
 
-# ===== 定制：用 Nikki（Mihomo 内核）取代 honk，作为唯一透明代理 =====
-# Nikki 走 nftables TPROXY + TUN，不需要 honk 那套 eBPF / BTF / ftrace 内核改造；
-# 内核依赖（kmod-nft-tproxy、kmod-nft-socket、kmod-tun、kmod-dummy、kmod-inet-diag）
-# 由 nikki 的 DEPENDS 自动带入，这里只需挑明选型：
-#   内核用 mihomo-meta（稳定版，PROVIDES mihomo），显式排掉 mihomo-alpha，避免二者争虚拟包。
-# 同时关掉 passwall2 / xray / sing-box，避免与 Nikki 抢 tproxy 与 nft 规则。
+# ===== 定制：用 Nikki RS（clash-rs Rust 内核）取代旧 Nikki(mihomo)，作为唯一透明代理 =====
+# Nikki RS 走 nftables TPROXY + TUN，不需要 honk 那套 eBPF / BTF / ftrace 内核改造；
+# 内核依赖（kmod-nft-tproxy、kmod-nft-socket、kmod-tun、kmod-dummy、kmod-inet-diag、ip-full）
+# 由 nikki-rs 的 DEPENDS 自动带入，这里只需挑明选型：
+#   内核 clash-rs（Rust 预编译 aarch64-musl 二进制，不在源码树跑 cargo 编译）。
+# 旧 mihomo-meta / nikki / luci-app-nikki 整体排掉，避免与 nikki-rs 抢 tproxy 与 nft 规则；
+# 同时继续关掉 passwall2 / xray / sing-box。
 cat >> .config <<'CFGEOF'
 # CONFIG_PACKAGE_luci-app-passwall2 is not set
 # CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn is not set
 # CONFIG_PACKAGE_xray-core is not set
 # CONFIG_PACKAGE_sing-box is not set
+# CONFIG_PACKAGE_mihomo-meta is not set
 # CONFIG_PACKAGE_mihomo-alpha is not set
-CONFIG_PACKAGE_mihomo-meta=y
-CONFIG_PACKAGE_nikki=y
-CONFIG_PACKAGE_luci-app-nikki=y
-CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
+# CONFIG_PACKAGE_nikki is not set
+# CONFIG_PACKAGE_luci-app-nikki is not set
+# CONFIG_PACKAGE_luci-i18n-nikki-zh-cn is not set
+CONFIG_PACKAGE_clash-rs=y
+CONFIG_PACKAGE_nikki-rs=y
+CONFIG_PACKAGE_luci-app-nikki-rs=y
+CONFIG_PACKAGE_luci-i18n-nikki-rs-zh-cn=y
+# nikki-rs 依赖 yq（旧固件未带）
+CONFIG_PACKAGE_yq=y
 CFGEOF
 
-if ! grep -q '^CONFIG_PACKAGE_luci-app-nikki=y' .config; then
-  echo "ERROR: luci-app-nikki 未进入 .config，检查 nikki feed 是否添加成功" >&2
+if ! grep -q '^CONFIG_PACKAGE_luci-app-nikki-rs=y' .config; then
+  echo "ERROR: luci-app-nikki-rs 未进入 .config，检查 nikki_rs feed 是否添加成功" >&2
   exit 1
 fi
-echo "已移除 passwall2 / xray-core / sing-box，改为 nikki + mihomo-meta"
+echo "已移除 passwall2 / xray-core / sing-box / 旧 nikki(mihomo)，改为 nikki-rs + clash-rs"
 
 # ===== 定制：补齐 sch_fq（BBR 的 pacing qdisc）=====
 # 固件默认只有 sch_fq_codel，没有 sch_fq 模块，net.core.default_qdisc=fq 会写失败
@@ -104,6 +111,21 @@ uci -q set dhcp.lan.dnsmasq.filter_aaaa='1'
 uci -q set dhcp.lan.dnsmasq.filter_a='1'
 uci -q commit dhcp
 /etc/init.d/odhcpd disable 2>/dev/null
+exit 0
+EOF
+
+# Nikki RS 内核层纯 IPv4：系统层 v6 兜底由 99-default-ipv4 处理，这里再关 clash-rs 内核自身的
+# v6 监听 / DNS v6 / 代理 v6。配置文件不存在（如回退到旧内核）时直接跳过，不报错。
+cat > package/base-files/files/etc/uci-defaults/99-nikki-rs-ipv4 <<'EOF'
+#!/bin/sh
+[ -f /etc/config/nikki-rs ] || exit 0
+uci -q set nikki-rs.core.ipv6='0'
+uci -q set nikki-rs.core.dns2_ipv6='0'
+uci -q set nikki-rs.core.dns_ipv6='0'
+uci -q set nikki-rs.proxy.ipv6_proxy='0'
+uci -q set nikki-rs.proxy.ipv6_dns_hijack='0'
+uci -q set nikki-rs.proxy.bypass_china_mainland_ip6='0'
+uci -q commit nikki-rs
 exit 0
 EOF
 

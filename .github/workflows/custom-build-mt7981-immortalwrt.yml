@@ -213,7 +213,7 @@ jobs:
           grep -qF "$SYMBOL" .config || { echo "::error::$SYMBOL missing"; exit 1; }
           grep -qF "$PROFILE" .config || { echo "::error::$PROFILE missing"; exit 1; }
 
-          grep -q '^CONFIG_PACKAGE_luci-app-nikki=y' .config || { echo "::error::luci-app-nikki missing"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci-app-nikki-rs=y' .config || { echo "::error::luci-app-nikki-rs missing"; exit 1; }
 
           # 校验启用的包都在 .config 中生效。
           # 用变量 + here-string 而不是 `grep ... | while`：当没有匹配行时 grep 返回 1，
